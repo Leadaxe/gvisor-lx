@@ -250,6 +250,14 @@ func (r *receiver) consumeSegment(s *segment, segSeq seqnum.Value, segLen seqnum
 	// Handle FIN or FIN-ACK.
 	if s.flags.Contains(header.TCPFlagFin) {
 		r.RcvNxt++
+		// lx:begin accept-advertised-edge
+		// A FIN consumes a sequence number even when the window is closed.
+		// Keep RcvAcc at or past RcvNxt so acceptable still admits ACKs at
+		// RcvNxt for the direction that remains open.
+		if r.RcvAcc.LessThan(r.RcvNxt) {
+			r.RcvAcc = r.RcvNxt
+		}
+		// lx:end accept-advertised-edge
 
 		// Send ACK immediately.
 		r.ep.snd.sendAck()
