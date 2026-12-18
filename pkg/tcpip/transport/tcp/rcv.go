@@ -68,16 +68,18 @@ func newReceiver(ep *Endpoint, irs seqnum.Value, rcvWnd seqnum.Size, rcvWndScale
 // acceptable checks if the segment sequence number range is acceptable
 // according to the table on page 26 of RFC 793.
 func (r *receiver) acceptable(segSeq seqnum.Value, segLen seqnum.Size) bool {
-	// r.rcvWnd could be much larger than the window size we advertised in our
-	// outgoing packets, we should use what we have advertised for acceptability
-	// test.
-	scaledWindowSize := r.rcvWnd >> r.RcvWndScale
-	if scaledWindowSize > math.MaxUint16 {
-		// This is what we actually put in the Window field.
-		scaledWindowSize = math.MaxUint16
-	}
-	advertisedWindowSize := scaledWindowSize << r.RcvWndScale
-	return header.Acceptable(segSeq, segLen, r.RcvNxt, r.RcvNxt.Add(advertisedWindowSize))
+	// lx:begin accept-advertised-edge (port of google/gvisor c03e81540d50)
+	//
+	// Accept data and ACKs up to the furthest right edge already advertised,
+	// as RFC 7323 section 2.4 requires; getSendParams never moves RcvAcc
+	// back. Deriving the edge from the current window instead retracts it:
+	// once RcvNxt advances and the remainder is below one window-scale unit,
+	// the window rounds to zero and the receiver rejects in-flight data and
+	// every pure ACK whose sequence number is the peer's SND.NXT. With both
+	// directions backpressured, the peer's ACKs never reach the sender, which
+	// backs off its retransmission timer until the connection stalls.
+	return header.Acceptable(segSeq, segLen, r.RcvNxt, r.RcvAcc)
+	// lx:end accept-advertised-edge
 }
 
 // currentWindow returns the available space in the window that was advertised
